@@ -1,7 +1,7 @@
 # KudosBoard Smart Contract
 ## Group: Leo Ahmet Kok - Nazlican Sahin
 ---
-## Optional frontend demo located at: index.html
+## Optional frontend demo located at: index.html  --use liveserver for healthy process
 ##  ⭐ 1. Contract Information
 
 - **Network:** Sepolia Testnet  
