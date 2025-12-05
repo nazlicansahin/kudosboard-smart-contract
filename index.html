@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF8" />
+  <title>KudosBoard by Nazlican and Leo Ahmet</title>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.12.2/dist/ethers.umd.min.js"></script>
+  <style>
+    body {
+      fontfamily: systemui, sansserif;
+      background: #0f172a;
+      color: #e5e7eb;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justifycontent: center;
+      alignitems: flexstart;
+      minheight: 100vh;
+    }
+    .app {
+      width: 100percent;
+      maxwidth: 960px;
+      padding: 24px;
+      boxsizing: borderbox;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      borderradius: 12px;
+      padding: 20px;
+      marginbottom: 20px;
+      boxshadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+    h1, h2, h3 {
+      margin: 0 0 12px 0;
+    }
+    h1 {
+      fontsize: 28px;
+    }
+    h2 {
+      fontsize: 20px;
+      marginbottom: 16px;
+    }
+    label {
+      display: block;
+      marginbottom: 4px;
+      fontsize: 14px;
+      color: #9ca3af;
+    }
+    input, textarea {
+      width: 100percent;
+      padding: 8px 10px;
+      marginbottom: 12px;
+      borderradius: 8px;
+      border: 1px solid #374151;
+      background: #020617;
+      color: #e5e7eb;
+      boxsizing: borderbox;
+      fontsize: 14px;
+    }
+    textarea {
+      minheight: 80px;
+      resize: vertical;
+    }
+    button {
+      padding: 8px 14px;
+      borderradius: 999px;
+      border: none;
+      background: #22c55e;
+      color: #022c22;
+      fontweight: 600;
+      cursor: pointer;
+      fontsize: 14px;
+    }
+    button.secondary {
+      background: #0ea5e9;
+      color: #0b1120;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .row {
+      display: flex;
+      gap: 16px;
+      flexwrap: wrap;
+    }
+    .row > div {
+      flex: 1;
+      minwidth: 260px;
+    }
+    .status {
+      fontsize: 13px;
+      marginTop: 8px;
+      color: #a5b4fc;
+      wordbreak: breakall;
+    }
+    .kudo {
+      border: 1px solid #1f2937;
+      borderradius: 10px;
+      padding: 10px 12px;
+      marginbottom: 10px;
+      background: #020617;
+    }
+    .kudoheader {
+      display: flex;
+      justifycontent: spacebetween;
+      alignitems: center;
+      fontsize: 12px;
+      color: #9ca3af;
+      marginbottom: 4px;
+    }
+    .badge {
+      padding: 2px 8px;
+      borderradius: 999px;
+      background: #22c55e22;
+      color: #bbf7d0;
+      fontsize: 11px;
+    }
+    .small {
+      fontsize: 12px;
+      color: #9ca3af;
+    }
+    a {
+      color: #38bdf8;
+    }
+    .addr {
+      fontfamily: ui_monospace, SFMonoRegular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
+      fontsize: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <h1>KudosBoard DApp</h1>
+      <p class="small">
+        Network: <b>Sepolia</b><br />
+        Contract: <span class="addr" id="contractAddress">
+          0xA0446EF679FD9C1DBC0840dB638b3Da05d5e8CeF
+        </span>
+      </p>
+      <button id="connectButton">Connect Wallet</button>
+      <span class="small" id="walletInfo"></span>
+      <div class="status" id="globalStatus"></div>
+    </div>
+
+    <div class="row">
+      <div class="card">
+        <h2>Send Kudos</h2>
+        <label for="toAddress">Recipient address</label>
+        <input id="toAddress" placeholder="0x recipient address" />
+
+        <label for="amount">Amount</label>
+        <input id="amount" type="number" min="1" value="5" />
+
+        <label for="message">Message</label>
+        <textarea id="message" placeholder="Thanks for your help"></textarea>
+
+        <button id="sendButton">Send Kudos</button>
+        <div class="status" id="sendStatus"></div>
+      </div>
+
+      <div class="card">
+        <h2>View Kudos</h2>
+        <label for="viewAddress">Address to inspect</label>
+        <input id="viewAddress" placeholder="0x address" />
+
+        <button class="secondary" id="loadButton">Load Kudos</button>
+        <div class="status" id="viewStatus"></div>
+        <div id="kudosList"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CONTRACT_ADDRESS = "0xA0446EF679FD9C1DBC0840dB638b3Da05d5e8CeF";
+
+    const CONTRACT_ABI = [
+      "function sendKudos(address _to, uint256 _amount, string _message)",
+      "function getKudosFor(address _user) view returns (tuple(address from, string message, uint256 amount, uint256 timestamp)[])",
+      "function getKudosCount(address _user) view returns (uint256)"
+    ];
+
+    let provider;
+    let signer;
+    let contract;
+
+    const connectButton = document.getElementById("connectButton");
+    const walletInfo = document.getElementById("walletInfo");
+    const globalStatus = document.getElementById("globalStatus");
+
+    const sendButton = document.getElementById("sendButton");
+    const sendStatus = document.getElementById("sendStatus");
+
+    const loadButton = document.getElementById("loadButton");
+    const viewStatus = document.getElementById("viewStatus");
+    const kudosList = document.getElementById("kudosList");
+
+    async function initProvider() {
+      if (!window.ethereum) {
+        globalStatus.textContent = "MetaMask not detected. Please install MetaMask.";
+        throw new Error("No MetaMask");
+      }
+      provider = new ethers.BrowserProvider(window.ethereum);
+      return provider;
+    }
+
+    connectButton.addEventListener("click", async () => {
+      try {
+        await initProvider();
+        await provider.send("eth_requestAccounts", []);
+        signer = await provider.getSigner();
+        const addr = await signer.getAddress();
+        walletInfo.textContent = " Connected as " + addr;
+        contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+        globalStatus.textContent = "Ready to send and read kudos.";
+      } catch (err) {
+        console.error(err);
+        globalStatus.textContent = "Connection failed: " + (err.message || err);
+      }
+    });
+
+    sendButton.addEventListener("click", async () => {
+      try {
+        if (!contract) {
+          sendStatus.textContent = "Connect your wallet first.";
+          return;
+        }
+        const to = document.getElementById("toAddress").value.trim();
+        const amountStr = document.getElementById("amount").value.trim();
+        const message = document.getElementById("message").value.trim();
+
+        if (!to || !ethers.isAddress(to)) {
+          sendStatus.textContent = "Please enter a valid recipient address.";
+          return;
+        }
+
+        const amount = Number(amountStr);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          sendStatus.textContent = "Amount must be a positive number.";
+          return;
+        }
+
+        if (!message) {
+          sendStatus.textContent = "Message can not be empty.";
+          return;
+        }
+
+        sendButton.disabled = true;
+        sendStatus.textContent = "Sending transaction...";
+
+        const tx = await contract.sendKudos(to, amount, message);
+        sendStatus.textContent = "Waiting for confirmation. Tx hash: " + tx.hash;
+        const receipt = await tx.wait();
+
+        sendStatus.textContent = "Kudos sent in block " + receipt.blockNumber + ".";
+      } catch (err) {
+        console.error(err);
+        sendStatus.textContent = "Error: " + (err.reason || err.message || err);
+      } finally {
+        sendButton.disabled = false;
+      }
+    });
+
+    loadButton.addEventListener("click", async () => {
+      try {
+        await initProvider();
+        const readProvider = provider;
+        const readContract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, readProvider);
+
+        const addr = document.getElementById("viewAddress").value.trim();
+        if (!addr || !ethers.isAddress(addr)) {
+          viewStatus.textContent = "Please enter a valid address.";
+          return;
+        }
+
+        viewStatus.textContent = "Loading kudos...";
+        kudosList.innerHTML = "";
+
+        const count = await readContract.getKudosCount(addr);
+        const total = Number(count);
+
+        if (total === 0) {
+          viewStatus.textContent = "No kudos found for this address.";
+          return;
+        }
+
+        const items = await readContract.getKudosFor(addr);
+        viewStatus.textContent = "Found " + total + " kudos.";
+
+        items.forEach((item, index) => {
+          const from = item.from;
+          const message = item.message;
+          const amount = Number(item.amount);
+          const ts = Number(item.timestamp);
+          const date = new Date(ts * 1000);
+
+          const div = document.createElement("div");
+          div.className = "kudo";
+          div.innerHTML = `
+            <div class="kudoheader">
+              <span class="addr">${from}</span>
+              <span class="badge">Amount ${amount}</span>
+            </div>
+            <div>${message}</div>
+            <div class="small">
+              #${index + 1} at ${date.toLocaleString()}
+            </div>
+          `;
+          kudosList.appendChild(div);
+        });
+      } catch (err) {
+        console.error(err);
+        viewStatus.textContent = "Error: " + (err.reason || err.message || err);
+      }
+    });
+  </script>
+</body>
+</html>
